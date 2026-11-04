@@ -16,7 +16,7 @@ spec:
           help: 使用内置 IPv4/IPv6 数据库判断国内外，再请求对应接口。显示国内省份·城市、直辖市城市·区县或国外国家·省份（州）·城市，缺少城市时只显示已有信息，前台不暴露完整 IP。
         - $formkit: switch
           if: "$get(ipLocationEnabled).value === true"
-          label: 国内 IP 显示区县（含直辖市）
+          label: 国内 IP 显示区县（含直辖市、台湾）
           name: domesticDistrictEnabled
           id: ipLocationDomesticDistrictEnabled
           key: ipLocationDomesticDistrictEnabled

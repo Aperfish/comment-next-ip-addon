@@ -19,7 +19,7 @@ write('work/addon/src.args',files('work/addon/src').filter(x=>x.endsWith('.java'
 write('work/addon/classes/plugin.yaml',fs.readFileSync('src/main/resources/plugin.yaml','utf8'));
 write('work/addon/classes/extensions/settings.yaml',fs.readFileSync('src/main/resources/extensions/settings.yaml','utf8'));
 write('work/addon/classes/META-INF/plugin-components.idx','io.github.commentipaddon.AddonLifecycle\n');
-write('work/addon/manifest.mf','Manifest-Version: 1.0\nPlugin-Main-Class: run.halo.app.plugin.BasePlugin\nImplementation-Title: comment-next-ip-addon\nImplementation-Version: 1.0.13-4\n\n');
+write('work/addon/manifest.mf','Manifest-Version: 1.0\nPlugin-Main-Class: run.halo.app.plugin.BasePlugin\nImplementation-Title: comment-next-ip-addon\nImplementation-Version: 1.0.13-8\n\n');
 
 
 

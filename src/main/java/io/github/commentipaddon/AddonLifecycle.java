@@ -19,7 +19,7 @@ public final class AddonLifecycle implements InitializingBean,DisposableBean {
     public AddonLifecycle(PluginWrapper pluginWrapper,ReactiveSettingFetcher settings){this.manager=pluginWrapper.getPluginManager();this.settings=settings;}
     public synchronized void afterPropertiesSet() throws Exception {
         var dependency=manager.getPlugin("PluginCommentNext");
-        if(dependency==null)throw new IllegalStateException("Install and start original PluginCommentNext 1.0.13 first");
+        if(dependency==null)throw new IllegalStateException("Install and start original PluginCommentNext first");
         var context=((SpringPlugin)dependency.getPlugin()).getApplicationContext();
         Class<?> mapperClass=Class.forName("com.xhhao.comment.widget.comment.CommentNextCommentMapper",false,dependency.getPluginClassLoader());
         mapper=context.getBean(mapperClass);
@@ -35,7 +35,7 @@ public final class AddonLifecycle implements InitializingBean,DisposableBean {
         installed=new HostIpService(resolver::resolve);
         field.set(mapper,installed);
         if(field.get(mapper)!=installed)throw new IllegalStateException("Failed to attach IP addon");
-        System.getLogger(getClass().getName()).log(System.Logger.Level.INFO,"Comment IP addon 1.0.13-3 attached to original 1.0.13");
+        System.getLogger(getClass().getName()).log(System.Logger.Level.INFO,"Comment IP addon attached to PluginCommentNext");
     }
     public synchronized void destroy() throws Exception {
         if(field!=null && mapper!=null && installed!=null && field.get(mapper)==installed)field.set(mapper,original);

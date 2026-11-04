@@ -38,7 +38,7 @@ New-Item -ItemType Directory -Force work/addon/classes/META-INF/licenses | Out-N
 Copy-Item LICENSE work/addon/classes/META-INF/licenses/GPL-3.0.txt
 Copy-Item NOTICE.md work/addon/classes/META-INF/NOTICE.md
 Copy-Item licenses/* work/addon/classes/META-INF/licenses/
-$artifact=Join-Path $repoRoot 'dist/comment-next-ip-addon-1.0.13-4.jar'
+$artifact=Join-Path $repoRoot 'dist/comment-next-ip-addon-1.0.13-8.jar'
 java '-Djava.io.tmpdir=work/addon/temp' sun.tools.jar.Main --create --file $artifact --manifest work/addon/manifest.mf -C work/addon/classes .
 if($LASTEXITCODE -ne 0){throw 'JAR packaging failed'}
 $testSources=Get-ChildItem tests/*.java | ForEach-Object FullName

@@ -58,7 +58,7 @@ public final class SplitIpEngine {
             String offline = offline(parts);
             // Unknown/offline DB failure is a third state, not 'foreign'.
             if (!country.isEmpty()) {
-                boolean domestic = currentDatabaseFormat(parts) ? "CN".equalsIgnoreCase(parts[4]) : china(country);
+                boolean domestic = domesticDatabaseRegion(parts);
                 String template = domestic ? options.domestic() : options.foreign();
                 if (permits.tryAcquire()) {
                     try {
@@ -135,7 +135,7 @@ public final class SplitIpEngine {
     static boolean china(String s) { return Set.of("中国", "中國", "CN", "China", "中国大陆").contains(s); }
     static String country(String s, String code) {
         if ("HK".equalsIgnoreCase(code) || Set.of("香港", "中国香港", "中国香港特别行政区", "香港特别行政区", "Hong Kong", "Hong Kong SAR China").contains(s)) return "香港";
-        if ("TW".equalsIgnoreCase(code) || Set.of("台湾", "台灣", "中国台湾", "台湾省", "Taiwan").contains(s)) return "台湾";
+        if ("TW".equalsIgnoreCase(code) || taiwanName(s)) return "台湾";
         if (!clean(code).isEmpty() && code.matches("[A-Za-z]{2}")) {
             if (!Arrays.asList(Locale.getISOCountries()).contains(code.toUpperCase(Locale.ROOT))) return clean(s);
             String name = Locale.forLanguageTag("und-" + code.toUpperCase(Locale.ROOT)).getDisplayCountry(Locale.SIMPLIFIED_CHINESE);
@@ -174,7 +174,7 @@ public final class SplitIpEngine {
         if (country.equals("台湾")) {
             String place = clean(city);
             if (place.isEmpty()) place = clean(province);
-            if (Set.of("台湾", "台灣", "台湾省", "Taiwan").contains(place)) place = "";
+            if (taiwanName(place)) place = "";
             return pair(country, admin(place));
         }
         return normalize(String.join("·", java.util.stream.Stream.of(country, province, city)
@@ -186,9 +186,30 @@ public final class SplitIpEngine {
         boolean current = currentDatabaseFormat(p);
         String province = p.length > (current ? 1 : 2) ? p[current ? 1 : 2] : "";
         String city = p.length > (current ? 2 : 3) ? p[current ? 2 : 3] : "";
-        boolean domestic = current ? "CN".equalsIgnoreCase(p[4]) : china(p[0]);
-        return domestic ? domestic(province, city, "") : foreign(country(p[0], current ? p[4] : ""), province, city);
+        if (taiwanDatabaseRegion(p)) return foreign("台湾", province, city);
+        return domesticDatabaseRegion(p) ? domestic(province, city, "")
+            : foreign(country(p[0], current ? p[4] : ""), province, city);
     }
+    private static boolean taiwanName(String name) {
+        String normalized = admin(name).replace('臺', '台').replace('灣', '湾').replace('國', '国');
+        return "台湾".equals(normalized) || "中国台湾".equals(normalized)
+            || "Taiwan".equalsIgnoreCase(normalized);
+    }
+
+    private static boolean taiwanDatabaseRegion(String[] region) {
+        boolean current = currentDatabaseFormat(region);
+        int provinceIndex = current ? 1 : 2;
+        return (current && "TW".equalsIgnoreCase(region[4]))
+            || taiwanName(region[0])
+            || (region.length > provinceIndex && taiwanName(region[provinceIndex]));
+    }
+
+    private static boolean domesticDatabaseRegion(String[] region) {
+        // Some Taiwan records have a CN code. Their province identifies the correct API route.
+        if (taiwanDatabaseRegion(region)) return false;
+        return currentDatabaseFormat(region) ? "CN".equalsIgnoreCase(region[4]) : china(region[0]);
+    }
+
     static boolean currentDatabaseFormat(String[] p) { return p.length == 5 && p[4].matches("[A-Za-z]{2}"); }
     private static String text(JSONObject o, String... keys) {
         for (String k : keys) {
@@ -234,7 +255,22 @@ public final class SplitIpEngine {
         String city = text(o, "city", "city_name");
         if (china(c) || "CN".equalsIgnoreCase(cc) || c.isEmpty() && cc.isEmpty() && !province.isEmpty())
             return domestic(province, city, text(o, "district", "county", "area", "district_name"), showDistrict);
-        if (!c.isEmpty() || !cc.isEmpty()) return foreign(country(c, cc), province, city);
+        if (!c.isEmpty() || !cc.isEmpty()) {
+            String name = country(c, cc);
+            String base = foreign(name, province, city);
+            if (showDistrict && name.equals("台湾")) {
+                String district = text(o, "district", "county", "area", "district_name");
+                if (district.isEmpty()) {
+                    String inferred = TaiwanDistricts.location(city, province);
+                    if (!inferred.isEmpty()) return inferred;
+                }
+                if (!district.isEmpty() && !district.matches("[0-9]+")
+                    && !Set.of("市辖区", "未知区县", "县").contains(district)
+                    && !district.equals(clean(city)) && !admin(district).equals(admin(city)))
+                    return normalize(base + "·" + district);
+            }
+            return base;
+        }
         for (String key : List.of("data", "result", "content", "location")) {
             JSONObject child = o.optJSONObject(key);
             if (child != null) { String r = parseObject(child, depth + 1, showDistrict); if (!r.isEmpty()) return r; }

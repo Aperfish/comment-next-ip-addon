@@ -17,8 +17,17 @@ public class DistrictTest {
         eq("广东·深圳",SplitIpEngine.parse(baidu("广东省","深圳市","深圳市"),true));
         eq("四川·成都·新津区",SplitIpEngine.parse("{\"data\":{\"country\":\"中国\",\"prov\":\"四川省\",\"city\":\"成都市\",\"county\":\"新津区\"}}",true));
         eq("美国·俄亥俄州·哥伦布",SplitIpEngine.parse("{\"countryCode\":\"US\",\"regionName\":\"Ohio\",\"city\":\"Columbus\",\"district\":\"foo\"}",true));
-        eq("台湾·台北",SplitIpEngine.parse("{\"countryCode\":\"TW\",\"city\":\"台北市\",\"district\":\"中山区\"}",true));
+        eq("台湾·台北·中山区",SplitIpEngine.parse("{\"countryCode\":\"TW\",\"city\":\"台北市\",\"district\":\"中山区\"}",true));
         eq("",SplitIpEngine.parse("{\"status\":1}",true));
+        eq("台湾·台北",SplitIpEngine.parse("{\"countryCode\":\"TW\",\"city\":\"台北市\",\"district\":\"中山区\"}",false));
+        eq("台湾·台北",SplitIpEngine.parse("{\"countryCode\":\"TW\",\"city\":\"台北市\"}",true));
+        String banqiao = "{\"countryCode\":\"TW\",\"regionName\":\"臺北市\",\"city\":\"板橋\",\"district\":\"\"}";
+        eq("台湾·新北·板桥区", SplitIpEngine.parse(banqiao, true));
+        eq("台湾·板橋", SplitIpEngine.parse(banqiao, false));
+        eq("台湾·新北·莺歌区", SplitIpEngine.parse(banqiao.replace("板橋", "鶯歌"), true));
+        eq("台湾·桃园·中坜区", SplitIpEngine.parse(banqiao.replace("板橋", "中壢區"), true));
+        eq("台湾·中山", SplitIpEngine.parse(banqiao.replace("板橋", "中山").replace("臺北市", ""), true));
+        eq("台湾·基隆·中山区", SplitIpEngine.parse(banqiao.replace("板橋", "中山").replace("臺北市", "基隆市"), true));
         String preserved=CommentNextIpLocationResponseParser.location(new ObjectMapper().readTree(json));
         eq(true,preserved.contains("南山区"));
         eq("广东·深圳·南山区",SplitIpEngine.parse(preserved,true));
@@ -29,6 +38,17 @@ public class DistrictTest {
         for(var option:List.of(off,on,off,on)) {
             String expected=option.domesticDistrictEnabled()?"广东·深圳·南山区":"广东·深圳";
             eq(expected,engine.resolve("223.5.5.5",option,(a,b,c)->{requests.incrementAndGet();return SplitIpEngine.parse(json,option.domesticDistrictEnabled());}));
+        }
+        for (String region : List.of("中国|台湾省|0|ISP|CN", "中國|0|臺灣省|0|ISP", "Taiwan|0|0|ISP|TW")) {
+            var taiwan = new SplitIpEngine(ip -> region);
+            String found = taiwan.resolve("8.8.4.4", on, (ip, template, timeout) -> {
+                eq(on.foreign(), template);
+                return SplitIpEngine.parse("""
+                    {"status":"success","countryCode":"TW","regionName":"新北市","city":"新店","district":""}
+                    """, on.domesticDistrictEnabled());
+            });
+            eq("台湾·新北·新店区", found);
+            eq("台湾", SplitIpEngine.offline(region.split("\\|", -1)));
         }
         eq(2,requests.get());
         eq("广东·深圳",new SplitIpEngine(ip->"中国|广东省|深圳市|0|CN").resolve("223.5.5.5",on,(a,b,c)->""));
