@@ -1,0 +1,1 @@
+package run.halo.app.extension; import java.util.*; public class ListResult<T>{ public List<T> getItems(){throw new UnsupportedOperationException();} public boolean hasNext(){throw new UnsupportedOperationException();} }

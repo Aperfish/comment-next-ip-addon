@@ -16,12 +16,41 @@ spec:
           help: 使用内置 IPv4/IPv6 数据库判断国内外，再请求对应接口。显示国内省份·城市、直辖市城市·区县或国外国家·省份（州）·城市，缺少城市时只显示已有信息，前台不暴露完整 IP。
         - $formkit: switch
           if: "$get(ipLocationEnabled).value === true"
+          label: 共享访客 IP 属地接口（鲸鱼娘）
+          name: visitorLocationEnabled
+          id: visitorLocationEnabled
+          key: visitorLocationEnabled
+          value: false
+          help: >-
+            开启后同源前台可查询当前访客自己的属地，复用本插件的国内外接口、区县、翻译和缓存设置。
+            鲸鱼娘 IP 属地查询 API 填 /apis/api.comment-next-ip-addon.halo.run/v1alpha1/visitor-location。
+            每次在线查询会消耗相应服务商配额；接口不接受指定 IP，不返回原始 IP 或密钥。
+        - $formkit: switch
+          if: "$get(ipLocationEnabled).value === true && $get(visitorLocationEnabled).value === true"
+          label: 访客接口信任内网反向代理 X-Real-IP
+          name: visitorTrustProxyHeader
+          value: false
+          help: 只有 Halo 位于可信内网反向代理之后且代理覆盖 X-Real-IP 为真实客户端地址时才开启。公网直连时忽略该请求头。
+        - $formkit: switch
+          if: "$get(ipLocationEnabled).value === true"
           label: 国内 IP 显示区县（含直辖市、台湾）
           name: domesticDistrictEnabled
           id: ipLocationDomesticDistrictEnabled
           key: ipLocationDomesticDistrictEnabled
           value: false
-          help: 默认关闭。开启后普通城市显示省份·城市·区县，直辖市显示城市·区县；关闭后普通城市显示省份·城市，直辖市仅显示城市。接口无有效区县或离线回退时不推测区县。切换立即使用新缓存。已有配置会保留，请按需要关闭。
+          help: 默认关闭。开启后普通城市显示省份·城市·区县，直辖市显示城市·区县；关闭后普通城市显示省份·城市，直辖市仅显示城市。接口无有效区县或离线回退时不推测区县。新版评论 Next 已保存的历史属地需要执行重建；旧版读取评论时立即使用新缓存。已有配置会保留，请按需要关闭。
+        - $formkit: number
+          if: "$get(ipLocationEnabled).value === true"
+          label: 历史属地重建批次（0 关闭）
+          name: historyRebuildBatch
+          value: 0
+          min: 0
+          max: 999999
+          validation: required
+          help: >-
+            仅对保存属地的新版评论 Next 生效。升级后将 0 改为 1 并保存，可后台重新解析已有评论及回复。
+            修改 API、翻译、区县配置后可递增批次再次重建；会消耗 API 配额，失败时保留已有属地。
+            重建由后台逐条处理，不阻塞评论列表；不修改评论正文或原始 IP。
         - $formkit: text
           if: "$get(ipLocationEnabled).value === true"
           label: 国内 IP API URL 模板（百度）
@@ -44,6 +73,7 @@ spec:
           validation: required
           help: >-
             必须包含 {ip}，支持 HTTP/HTTPS。默认 ip-api 中文接口，读取 country/countryCode、regionName/state、city，例如美国·加利福尼亚州·洛杉矶。
+            DB-IP v2 免费模板：https://api.db-ip.com/v2/free/{ip}，付费模板：https://api.db-ip.com/v2/你的API密钥/{ip}。读取 countryName/countryCode、stateProv、city；英文地名可用备用翻译。
             国内外分流始终由内置数据库完成，不依赖此接口。默认 ip-api 主机限速为每分钟最多 40 次，触限时按下方设置回退。
             API 地址和密钥仅由后端使用。
         - $formkit: number
@@ -67,7 +97,7 @@ spec:
           min: 500
           max: 10000
           validation: required
-          help: 每次在线请求最多等待此时间；失败、超时、格式错误、限流时按下方设置回退。全局最多 8 个并发在线请求，同一 IP 的相同配置请求合并。
+          help: 每次在线请求最多等待此时间；短暂连接失败或超时最多重试 1 次，限流及其他失败按下方设置回退。全局最多 8 个并发在线请求，繁忙时限时排队而非立即回退，同一 IP 的相同配置请求合并。排队超时导致的回退不缓存。
         - $formkit: switch
           if: "$get(ipLocationEnabled).value === true"
           label: 在线失败时回退内置离线库

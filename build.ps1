@@ -38,7 +38,7 @@ New-Item -ItemType Directory -Force work/addon/classes/META-INF/licenses | Out-N
 Copy-Item LICENSE work/addon/classes/META-INF/licenses/GPL-3.0.txt
 Copy-Item NOTICE.md work/addon/classes/META-INF/NOTICE.md
 Copy-Item licenses/* work/addon/classes/META-INF/licenses/
-$artifact=Join-Path $repoRoot 'dist/comment-next-ip-addon-1.0.13-8.jar'
+$artifact=Join-Path $repoRoot 'dist/comment-next-ip-addon-1.4.3-1.jar'
 java '-Djava.io.tmpdir=work/addon/temp' sun.tools.jar.Main --create --file $artifact --manifest work/addon/manifest.mf -C work/addon/classes .
 if($LASTEXITCODE -ne 0){throw 'JAR packaging failed'}
 $testSources=Get-ChildItem tests/*.java | ForEach-Object FullName
@@ -46,11 +46,11 @@ javac --release 21 -encoding UTF-8 -cp "$artifact;work/addon/stubclasses;$depend
 if($LASTEXITCODE -ne 0){throw 'Test compilation failed'}
 $formatClasspath="work/addon/tests;$artifact;$dependencyPath/*"
 $linkClasspath="work/addon/tests;$artifact;work/v1013/original;work/addon/stubclasses;$dependencyPath/*"
-foreach($test in @('io.github.commentipaddon.internal.widget.iplocation.DistrictTest','AddonFormatTest')) {
+foreach($test in @('io.github.commentipaddon.internal.widget.iplocation.DistrictTest','AddonFormatTest','io.github.commentipaddon.internal.widget.iplocation.ColdLoadTest','io.github.commentipaddon.internal.widget.iplocation.VisitorAddressTest')) {
     java -Xverify:all -cp $formatClasspath $test
     if($LASTEXITCODE -ne 0){throw "Test failed: $test"}
 }
-foreach($test in @('InjectionRegressionTest','AdapterLinkTest')) {
+foreach($test in @('InjectionRegressionTest','AdapterLinkTest','io.github.commentipaddon.VisitorResponseTest','io.github.commentipaddon.StoredLocationTest')) {
     java -Xverify:all -cp $linkClasspath $test
     if($LASTEXITCODE -ne 0){throw "Test failed: $test"}
 }

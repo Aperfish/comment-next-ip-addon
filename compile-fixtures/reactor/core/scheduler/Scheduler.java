@@ -1,1 +1,1 @@
-package reactor.core.scheduler; public interface Scheduler {}
+package reactor.core.scheduler; public interface Scheduler { void dispose(); }

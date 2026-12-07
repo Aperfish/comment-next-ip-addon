@@ -1,1 +1,1 @@
-package reactor.core.scheduler; public class Schedulers {public static Scheduler boundedElastic(){throw new UnsupportedOperationException();}}
+package reactor.core.scheduler; public class Schedulers {public static Scheduler newBoundedElastic(int threadCap, int queuedTaskCap, String name){throw new UnsupportedOperationException();} public static Scheduler boundedElastic(){throw new UnsupportedOperationException();}}

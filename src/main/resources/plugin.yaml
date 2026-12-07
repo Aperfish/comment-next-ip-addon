@@ -5,7 +5,7 @@ metadata:
 spec:
   enabled: true
   requires: ">=2.27.0"
-  version: "1.0.13-8"
+  version: "1.4.3-1"
   displayName: "评论 Next 属地扩展"
   logo: logo.png
   homepage: https://github.com/Aperfish/comment-next-ip-addon

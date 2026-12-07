@@ -1,0 +1,1 @@
+package run.halo.app.extension; public abstract class AbstractExtension implements Extension { private MetadataOperator metadata; public MetadataOperator getMetadata(){return metadata;} public void setMetadata(MetadataOperator value){metadata=value;} }

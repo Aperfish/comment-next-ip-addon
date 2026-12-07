@@ -9,6 +9,7 @@ import java.io.*;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicLong;
 
 /** Local classification is mandatory; an unknown country never triggers a foreign API. */
 public final class SplitIpEngine {
@@ -27,30 +28,61 @@ public final class SplitIpEngine {
     }
     @FunctionalInterface public interface Lookup { String lookup(String ip) throws Exception; }
     @FunctionalInterface public interface Fetch { String fetch(String ip, String template, Duration timeout) throws Exception; }
-    private record Entry(String text, long until) {}
+    public record Resolution(String location, boolean online) {}
+    private static final Resolution EMPTY = new Resolution("", false);
+    private record Entry(Resolution result, long until) {}
     private record Key(String ip, Options options) {}
     private final Lookup lookup;
     private final ConcurrentHashMap<Key, Entry> cache = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<Key, CompletableFuture<String>> flights = new ConcurrentHashMap<>();
-    private final Semaphore permits = new Semaphore(8);
+    private final ConcurrentHashMap<Key, CompletableFuture<Resolution>> flights = new ConcurrentHashMap<>();
+    private static final int ONLINE_LIMIT = 8;
+    private static final int MAX_ATTEMPTS = 2;
+    private static final System.Logger LOG = System.getLogger(SplitIpEngine.class.getName());
+    private final Semaphore permits = new Semaphore(ONLINE_LIMIT, true);
+    private final AtomicLong lastFailureLog = new AtomicLong();
     private long rateWindow; private int rateCount;
     public SplitIpEngine(Lookup lookup) { this.lookup = lookup; }
 
+    private static long queueWaitMillis(Options options) {
+        // Allow one full wave of requests, including a transient retry, to finish.
+        return Math.max(3000L, MAX_ATTEMPTS * (options.timeoutMillis() + 250L) + 1000L);
+    }
+
     public String resolve(String raw, Options options, Fetch fetch) {
+        return resolveWithSource(raw, options, fetch).location();
+    }
+
+    public Resolution resolveWithSource(String raw, Options options, Fetch fetch) {
         String ip = canonicalPublicIp(raw);
-        if (!options.enabled() || ip.isEmpty()) return "";
+        if (!options.enabled() || ip.isEmpty()) return EMPTY;
         Key key = new Key(ip, options);
-        long now = System.currentTimeMillis();
         Entry hit = cache.get(key);
-        if (hit != null && hit.until > now) return hit.text;
-        CompletableFuture<String> mine = new CompletableFuture<>();
-        CompletableFuture<String> previous = flights.putIfAbsent(key, mine);
+        if (hit != null && hit.until > System.currentTimeMillis()) return hit.result;
+        CompletableFuture<Resolution> mine = new CompletableFuture<>();
+        CompletableFuture<Resolution> previous = flights.putIfAbsent(key, mine);
         if (previous != null) {
-            try { return previous.get(options.timeoutMillis() + 2000L, TimeUnit.MILLISECONDS); }
-            catch (Exception ignored) { return ""; }
+            long waitMillis = queueWaitMillis(options) + MAX_ATTEMPTS * (options.timeoutMillis() + 250L) + 2000L;
+            try {
+                return previous.get(waitMillis, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return EMPTY;
+            } catch (ExecutionException | TimeoutException ignored) {
+                return EMPTY;
+            }
         }
-        String result = ""; boolean online = false;
+
+        String result = "";
+        boolean online = false;
+        boolean queueUnavailable = false;
         try {
+            // A previous flight may have completed between the original cache check and acquiring this flight.
+            hit = cache.get(key);
+            if (hit != null && hit.until > System.currentTimeMillis()) {
+                result = hit.result.location();
+                online = hit.result.online();
+                return hit.result;
+            }
             String region;
             try { region = lookup.lookup(ip); } catch (Exception e) { region = ""; }
             String[] parts = region == null ? new String[0] : region.split("\\|", -1);
@@ -60,32 +92,91 @@ public final class SplitIpEngine {
             if (!country.isEmpty()) {
                 boolean domestic = domesticDatabaseRegion(parts);
                 String template = domestic ? options.domestic() : options.foreign();
-                if (permits.tryAcquire()) {
-                    try {
-                        URI uri = uri(ip, template);
-                        if (!template.contains("YOUR_BAIDU_AK") && allowRate(uri)) {
-                            result = normalize(fetch.fetch(ip, template, Duration.ofMillis(options.timeoutMillis())));
-                            if (result.equals("台湾") && offline.startsWith("台湾·")) result = offline;
-                            online = !result.isEmpty();
+                try {
+                    URI uri = uri(ip, template);
+                    if (!template.contains("YOUR_BAIDU_AK")) {
+                        if (permits.tryAcquire(queueWaitMillis(options), TimeUnit.MILLISECONDS)) {
+                            try {
+                                result = fetchOnline(ip, template, uri, options, fetch);
+                                online = !result.isEmpty();
+                                if (result.equals("台湾") && offline.startsWith("台湾·")) {
+                                    result = offline;
+                                    online = false;
+                                }
+                            } finally {
+                                permits.release();
+                            }
+                        } else {
+                            queueUnavailable = true;
+                            reportFailure("online request queue timed out");
                         }
-                    } catch (Exception ignored) { result = ""; }
-                    finally { permits.release(); }
+                    }
+                } catch (InterruptedException interrupted) {
+                    queueUnavailable = true;
+                    Thread.currentThread().interrupt();
+                } catch (Exception failure) {
+                    reportFailure("online lookup failed (" + failure.getClass().getSimpleName() + ")");
                 }
             }
             if (result.isEmpty() && options.fallback()) result = offline;
-            long ttl = online ? options.cacheMinutes() * 60000L : result.isEmpty() ? 30000L : 60000L;
-            if (cache.size() >= 10000) {
-                cache.entrySet().removeIf(e -> e.getValue().until <= System.currentTimeMillis());
-                if (cache.size() >= 10000) cache.clear();
+            // A busy queue is temporary, so do not cache a country-only result caused by queue saturation.
+            if (!queueUnavailable && !Thread.currentThread().isInterrupted()) {
+                long ttl = online ? options.cacheMinutes() * 60000L : result.isEmpty() ? 30000L : 60000L;
+                if (cache.size() >= 10000) {
+                    cache.entrySet().removeIf(e -> e.getValue().until <= System.currentTimeMillis());
+                    if (cache.size() >= 10000) cache.clear();
+                }
+                cache.put(key, new Entry(new Resolution(result, online), System.currentTimeMillis() + ttl));
             }
-            cache.put(key, new Entry(result, System.currentTimeMillis() + ttl));
-            mine.complete(result);
-            return result;
+            return new Resolution(result, online);
         } finally {
-            mine.complete(result);
+            mine.complete(new Resolution(result, online));
             flights.remove(key, mine);
         }
     }
+
+    private String fetchOnline(String ip, String template, URI uri, Options options, Fetch fetch)
+        throws InterruptedException {
+        Duration timeout = Duration.ofMillis(options.timeoutMillis());
+        for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+            if (!allowRate(uri)) {
+                reportFailure("online provider rate limit reached");
+                return "";
+            }
+            try {
+                String result = normalize(fetch.fetch(ip, template, timeout));
+                if (result.isEmpty()) reportFailure("online provider returned no usable location");
+                return result;
+            } catch (InterruptedException interrupted) {
+                throw interrupted;
+            } catch (Exception failure) {
+                if (attempt == MAX_ATTEMPTS - 1 || !transientConnectionFailure(failure)) {
+                    reportFailure("online lookup failed (" + failure.getClass().getSimpleName() + ")");
+                    return "";
+                }
+            }
+        }
+        return "";
+    }
+
+    private static boolean transientConnectionFailure(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof TimeoutException || cause instanceof SocketTimeoutException
+                || cause instanceof SocketException || cause instanceof UnknownHostException
+                || cause instanceof EOFException) return true;
+        }
+        return false;
+    }
+
+    private void reportFailure(String reason) {
+        long now = System.currentTimeMillis();
+        long last = lastFailureLog.get();
+        if (now - last >= 60000L && lastFailureLog.compareAndSet(last, now)) {
+            // Never log a visitor address or configured URL (a provider key may be in the path).
+            LOG.log(System.Logger.Level.WARNING, "Comment IP addon: " + reason);
+        }
+    }
+
     private synchronized boolean allowRate(URI uri) {
         if (!"ip-api.com".equalsIgnoreCase(uri.getHost())) return true;
         long now = System.currentTimeMillis();
@@ -249,9 +340,9 @@ public final class SplitIpEngine {
             JSONObject detail = content.optJSONObject("address_detail");
             if (detail != null) return domestic(text(detail, "province"), text(detail, "city"), text(detail, "district", "county", "area"), showDistrict);
         }
-        String c = text(o, "country", "nation", "country_name");
+        String c = text(o, "country", "nation", "country_name", "countryName");
         String cc = text(o, "countryCode", "country_code");
-        String province = text(o, "regionName", "province", "pro", "prov", "state", "region");
+        String province = text(o, "regionName", "province", "pro", "prov", "state", "region", "stateProv");
         String city = text(o, "city", "city_name");
         if (china(c) || "CN".equalsIgnoreCase(cc) || c.isEmpty() && cc.isEmpty() && !province.isEmpty())
             return domestic(province, city, text(o, "district", "county", "area", "district_name"), showDistrict);
@@ -266,8 +357,10 @@ public final class SplitIpEngine {
                 }
                 if (!district.isEmpty() && !district.matches("[0-9]+")
                     && !Set.of("市辖区", "未知区县", "县").contains(district)
-                    && !district.equals(clean(city)) && !admin(district).equals(admin(city)))
-                    return normalize(base + "·" + district);
+                    && !district.equals(clean(city)) && !admin(district).equals(admin(city))) {
+                    String localized = TaiwanDistricts.location(district, city);
+                    return localized.startsWith(base + "·") ? localized : normalize(base + "·" + district);
+                }
             }
             return base;
         }
@@ -283,7 +376,7 @@ public final class SplitIpEngine {
             boolean ipv6 = ip.contains(":");
             Searcher s = ipv6 ? v6 : v4;
             if (s == null) {
-                String resource = "/ip2region/ip2region_" + (ipv6 ? "v6" : "v4") + ".xdb";
+                String resource = "/io/github/commentipaddon/db/ip2region_" + (ipv6 ? "v6" : "v4") + ".xdb";
                 try (InputStream in = SplitIpEngine.class.getResourceAsStream(resource)) {
                     if (in == null) throw new IOException("Missing local IP database");
                     s = Searcher.newWithBuffer(ipv6 ? Version.IPv6 : Version.IPv4, Searcher.loadContentFromInputStream(in));

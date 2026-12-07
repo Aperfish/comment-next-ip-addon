@@ -1,0 +1,1 @@
+package run.halo.app.core.extension.content; import run.halo.app.extension.AbstractExtension; public class Reply extends AbstractExtension { private ReplySpec spec; public ReplySpec getSpec(){return spec;} public void setSpec(ReplySpec s){spec=s;} public static class ReplySpec extends Comment.BaseCommentSpec {} }

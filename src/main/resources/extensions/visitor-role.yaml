@@ -1,0 +1,13 @@
+apiVersion: v1alpha1
+kind: Role
+metadata:
+  name: comment-next-ip-addon-role-visitor-location
+  labels:
+    halo.run/role-template: "true"
+    halo.run/hidden: "true"
+    rbac.authorization.halo.run/aggregate-to-anonymous: "true"
+    rbac.authorization.halo.run/aggregate-to-authenticated: "true"
+rules:
+  - apiGroups: ["api.comment-next-ip-addon.halo.run"]
+    resources: ["visitor-location"]
+    verbs: ["get", "list"]

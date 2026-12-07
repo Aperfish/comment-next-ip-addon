@@ -1,0 +1,1 @@
+package run.halo.app.extension; import java.util.*; import java.util.function.*; public interface ExtensionClient { <E extends Extension> Optional<E> fetch(Class<E> type,String name); <E extends Extension> void update(E extension); <E extends Extension> ListResult<E> list(Class<E> type,Predicate<E> filter,Comparator<E> comparator,int page,int size); }

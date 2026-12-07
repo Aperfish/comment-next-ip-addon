@@ -1,0 +1,1 @@
+package run.halo.app.extension; import java.time.Instant; import java.util.Map; public interface MetadataOperator { String getName(); void setName(String name); Map<String,String> getAnnotations(); void setAnnotations(Map<String,String> annotations); Instant getDeletionTimestamp(); }

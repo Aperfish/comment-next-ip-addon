@@ -52,6 +52,78 @@ public class DistrictTest {
         }
         eq(2,requests.get());
         eq("广东·深圳",new SplitIpEngine(ip->"中国|广东省|深圳市|0|CN").resolve("223.5.5.5",on,(a,b,c)->""));
+        // DB-IP v2 free response and paid response fixtures, verified through the packaged parser.
+        String dbIp = """
+            {"ipAddress":"8.8.8.8","countryCode":"US","countryName":"United States",
+             "stateProvCode":"CA","stateProv":"California","city":"Mountain View"}
+            """;
+        eq("美国·加利福尼亚州·山景城", SplitIpEngine.parse(dbIp, false));
+        eq("美国·加利福尼亚州·山景城", SplitIpEngine.parse(dbIp, true));
+        String unknownNames = SplitIpEngine.parse("""
+            {"countryCode":"FR","countryName":"France","stateProv":"Île-de-France","city":"Nanterre"}
+            """, true);
+        eq("法国·Île-de-France·Nanterre", unknownNames);
+        var translationCache = new SplitIpTranslationCache();
+        eq("法国·法兰西岛·楠泰尔", translationCache.translate(unknownNames, "dbip-fixture", text -> {
+            eq("法国·Île-de-France·Nanterre", text);
+            return "法国·法兰西岛·楠泰尔";
+        }));
+        eq("法国·Île-de-France·Nanterre", translationCache.translate(unknownNames, "dbip-failure", text -> ""));
+        eq("United States·California·Mountain View", SplitIpEngine.parse(dbIp.replace("\"countryCode\":\"US\",", ""), false));
+        eq("台湾·新北·板桥区", SplitIpEngine.parse("""
+            {"countryCode":"TW","countryName":"Taiwan","stateProv":"Taipei","city":"Banqiao District"}
+            """, true));
+        eq("台湾·新北·莺歌区", SplitIpEngine.parse("""
+            {"countryCode":"TW","countryName":"Taiwan","stateProv":"Taipei","city":"Yingge District"}
+            """, true));
+        eq("台湾·桃园·中坜区", SplitIpEngine.parse("""
+            {"countryCode":"TW","countryName":"Taiwan","stateProv":"Taoyuan","city":"Zhongli District"}
+            """, true));
+        eq("台湾·台北", SplitIpEngine.parse("""
+            {"countryCode":"TW","countryName":"Taiwan","stateProv":"Taiwan","city":"Taipei"}
+            """, true));
+        eq("台湾·高雄", SplitIpEngine.parse("""
+            {"countryCode":"TW","countryName":"Taiwan","stateProv":"Kaohsiung","city":"Kaohsiung City"}
+            """, true));
+        eq("台湾·新北·新店区", SplitIpEngine.parse("""
+            {"countryCode":"TW","countryName":"Taiwan","stateProv":"New Taipei City",
+             "city":"New Taipei City","district":"Xindian District"}
+            """, true));
+        eq("台湾·新北", SplitIpEngine.parse("""
+            {"countryCode":"TW","countryName":"Taiwan","stateProv":"New Taipei City",
+             "city":"New Taipei City","district":"Xindian District"}
+            """, false));
+        eq("台湾·Zhongshan District", SplitIpEngine.parse("""
+            {"countryCode":"TW","countryName":"Taiwan","stateProv":"Taiwan","city":"Zhongshan District"}
+            """, true));
+        eq("", SplitIpEngine.parse("{\"errorCode\":\"INVALID_ADDRESS\",\"error\":\"invalid address\"}", true));
+        var dbIpOptions = new SplitIpEngine.Options(true, on.domestic(), "https://api.db-ip.com/v2/free/{ip}",1440,3000,true,true);
+        var dbIpEngine = new SplitIpEngine(ip -> "中国|台湾省|0|ISP|CN");
+        eq("台湾·新北·板桥区", dbIpEngine.resolve("2001:4860:4860::8888", dbIpOptions, (ip, template, timeout) -> {
+            eq("https://api.db-ip.com/v2/free/2001:4860:4860::8888", SplitIpEngine.uri(ip, template).toString());
+            return SplitIpEngine.parse("""
+                {"countryCode":"TW","countryName":"Taiwan","stateProv":"Taipei","city":"Banqiao District"}
+                """, dbIpOptions.domesticDistrictEnabled());
+        }));
+        eq("台湾·桃园", SplitIpEngine.parse("""
+            {"countryCode":"TW","countryName":"Taiwan","stateProv":"Taiwan","city":"Taoyuan"}
+            """, true));
+        eq("台湾·桃园·芦竹区", SplitIpEngine.parse("""
+            {"countryCode":"TW","countryName":"Taiwan","stateProv":"Taoyuan","city":"Luzhu District"}
+            """, true));
+        eq("台湾·高雄·路竹区", SplitIpEngine.parse("""
+            {"countryCode":"TW","countryName":"Taiwan","stateProv":"Kaohsiung City","city":"Luzhu District"}
+            """, true));
+        eq("台湾·Luzhu District", SplitIpEngine.parse("""
+            {"countryCode":"TW","countryName":"Taiwan","stateProv":"Taiwan","city":"Luzhu District"}
+            """, true));
+        eq("台湾·Banqiao District", SplitIpEngine.parse("""
+            {"countryCode":"TW","countryName":"Taiwan","stateProv":"Taipei","city":"Banqiao District"}
+            """, false));
+        eq("美国·加利福尼亚州·山景城",
+            new SplitIpEngine(ip -> "美国|California|Mountain View|ISP|US").resolve(
+                "8.8.8.8", dbIpOptions, (ip, template, timeout) ->
+                    SplitIpEngine.parse("{\"errorCode\":\"QUOTA_EXCEEDED\",\"error\":\"Quota exceeded\"}")));
         System.out.println("PASS "+n+" district assertions against final addon JAR; includes preserved API fields, switch/cache isolation, municipalities, fallback and overseas regressions.");
     }
 }

@@ -1,0 +1,1 @@
+package run.halo.app.extension; import java.util.Map; public class ConfigMap extends AbstractExtension { private Map<String,String> data; public Map<String,String> getData(){return data;} public void setData(Map<String,String> data){this.data=data;} }
